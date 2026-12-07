@@ -9,6 +9,7 @@ import { parseAnswer } from './answerParse.ts';
 import { humorTopic, looksHumorous, noveltyHint, repeatedHumor } from './humor.ts';
 import { ADMIN_LIMIT_RULE, MEMBER_HANDOFF_TALK, NO_TRANSFER_RULE, availabilityFallbackSlots, claimsSuccess, looksLikeAvailabilityQuery, memberKeep } from './serverRules.ts';
 import { isAdminAssistant } from './promptAdmin.ts';
+import { isAdminProposalAction } from './adminMessages.ts';
 import { type Answer, type Intent, type Memory, type TurnDeps, answerBudget } from './turnTypes.ts';
 
 export type GuardInput = { deps: TurnDeps; ctx: Ctx; settings: AiSettings; memory: Memory; buffered: string; isGroup: boolean; messageId: string };
@@ -29,7 +30,25 @@ async function askAgain(g: GuardInput, extraRule: string, temperature: number): 
  * Defesa em profundidade: disponibilidade de quadra é núcleo do João. Mesmo se o modelo classificar como fora do
  * escopo, o servidor assume a consulta. No grupo, nada de "vou passar para a equipe": a fala sai e a transferência também.
  */
+// Aceite inequívoco, sem condição nem outra frase. O banco ainda confere a confirmação (conv_svc_ai_confirm).
+const PURE_YES = /^(?:sim|s|isso|isso mesmo|confirmo|confirmado|confirma|confirmada|pode|pode sim|pode confirmar|pode registrar|pode lan[cç]ar|ok|okay|certo|correto|perfeito|fechado|beleza|isso a[ií]|positivo|de acordo|👍|✅)(?: (?:o|a) (?:pagamento|baixa|lan[cç]amento|despesa|receita|comprovante|aprova[cç][aã]o))?(?:[\s,.!]+(?:jo[aã]o|obrigad[oa]|por favor|pode))*[\s.!]*$/i;
+const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+export const isPureYes = (text: string) => PURE_YES.test(fold(text)) || PURE_YES.test(text.trim());
+
+/**
+ * Proposta do admin aberta + "Confirmado" puro = aceite, mesmo se o modelo não marcar (caso Henrique, 05/12: "Confirmado" e
+ * "Confirmo o pagamento" viraram "Não entendi bem" duas vezes com a aprovação do comprovante do Júlio aberta).
+ */
+export function acceptOpenAdminProposal(answer: Answer, { buffered, ctx, isGroup }: Pick<GuardInput, 'buffered' | 'ctx' | 'isGroup'>): Answer {
+  const proposta = ctx.open_proposal as Ctx | null | undefined;
+  if (isGroup || answer.customer_confirmed || answer.declined || !proposta || !isAdminProposalAction(proposta.action)) return answer;
+  const fala = buffered.trim().split(/\n+/).filter(Boolean);
+  if (!fala.length || !fala.every(isPureYes)) return answer;
+  return { ...answer, customer_confirmed: true, ready: false, transfer: false, handoff_kind: null, handoff_note: null, close: false, messages: [] };
+}
+
 export function serverOverrides(answer: Answer, { buffered, ctx, isGroup }: Pick<GuardInput, 'buffered' | 'ctx' | 'isGroup'>): Answer {
+  answer = acceptOpenAdminProposal(answer, { buffered, ctx, isGroup });
   if (looksLikeAvailabilityQuery(buffered)) {
     answer = { ...answer, intent: 'consultar_disponibilidade', slots: availabilityFallbackSlots(buffered, String(ctx.now_local), answer.slots),
       transfer: false, handoff_kind: null, handoff_note: null, close: false, messages: [], awaiting: false };

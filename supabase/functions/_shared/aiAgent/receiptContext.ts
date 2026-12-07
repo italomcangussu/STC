@@ -37,9 +37,15 @@ const MINE = /\bminha mensalidade|\bmeu (?:comprovante(?: de pagamento)?|pagamen
 const MONTHS = ['janeiro', 'fevereiro', 'marco', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const MONTH_WORD = new RegExp(`\\b(${MONTHS.join('|')})\\b`);
 
+// Tempo e situação depois de "mensalidade" não são o titular (caso Tiago, 07/12: "Mensalidade desse mês" virou o sócio
+// "desse mes" e o Pix foi ao financeiro em vez da baixa).
+const NOT_A_NAME = /\b(?:referente (?:a|ao|à)?|(?:d|n)?(?:esse|este|essa|esta) mes|(?:do|no) mes(?: atual| corrente| passado)?|mes (?:atual|corrente|passado)|atual|de agora|agora|atrasad[ao]|em atraso|paga|pago|ok|certinho|ja)\b/g;
+const NAME_STOP = /^(?:do|da|de|dos|das|e|o|a|que|pra|para|aqui|ai|segue|ta|esta)$/;
+
 function namedOwner(text: string): string | null {
-  const owner = /mensalidade\s+(?:(?:do|da|de)\s+)?([^\n.,!?]+)/.exec(text)?.[1]?.trim();
-  if (!owner) return null;
+  const raw = /mensalidade\s+(?:(?:do|da|de)\s+)?([^\n.,!?]+)/.exec(text)?.[1] ?? '';
+  const owner = raw.replace(NOT_A_NAME, ' ').replace(/\s+/g, ' ').trim().replace(/^(?:(?:do|da|de)\s+)+/, '').trim();
+  if (!owner || NAME_STOP.test(owner.split(' ')[0])) return null;
   if (MONTH_WORD.test(owner)) {
     const named = /\bde ([a-z][a-z ]+)$/.exec(owner)?.[1];
     return named && !MONTH_WORD.test(named) ? named : null;

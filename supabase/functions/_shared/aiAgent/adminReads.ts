@@ -144,11 +144,22 @@ function renderSocios(d: Row): string {
   return `O STC tem ${todos.length} sócios ativos no cadastro (${dir.length} da diretoria e ${socios.length} sócios).\n\nDiretoria:\n${lista(dir)}\n\nSócios:\n${lista(socios)}`;
 }
 
+const mesAno = (v: unknown) => { const [a, m] = String(v ?? '').split('-'); return m && a ? `${m}/${a}` : ''; };
+
+/** Vencidas e, à parte, as do mês que ainda vão vencer (caso Henrique, 05/12: "quem falta pagar?" não é "quem atrasou"). */
 function renderInadimplentes(d: Row): string {
   const itens = arr(d.items);
-  if (!itens.length) return 'Ninguém está com cobrança vencida agora. 🎉';
-  const lista = itens.map((i) => `- ${i.name}: ${brl(i.total_cents)} (${n(i.charges)} cobrança${n(i.charges) > 1 ? 's' : ''}, ${n(i.days_late)} dia${n(i.days_late) === 1 ? '' : 's'} de atraso)`).join('\n');
-  return `${n(d.members)} sócio${n(d.members) > 1 ? 's' : ''} com cobrança vencida, ${brl(d.total_cents)} no total (com multa e juros):\n${lista}${n(d.members) > itens.length ? `\n…e mais ${n(d.members) - itens.length}.` : ''}`;
+  const vencidas = itens.length
+    ? `${n(d.members)} sócio${n(d.members) > 1 ? 's' : ''} com cobrança vencida, ${brl(d.total_cents)} no total (com multa e juros):\n`
+      + itens.map((i) => `- ${i.name}: ${brl(i.total_cents)} (${n(i.charges)} cobrança${n(i.charges) > 1 ? 's' : ''}, ${n(i.days_late)} dia${n(i.days_late) === 1 ? '' : 's'} de atraso)`).join('\n')
+      + (n(d.members) > itens.length ? `\n…e mais ${n(d.members) - itens.length}.` : '')
+    : 'Ninguém está com cobrança vencida agora.';
+  const proximas = arr(d.upcoming);
+  if (!proximas.length) return itens.length ? vencidas : `${vencidas} E todos já pagaram a mensalidade do mês. 🎉`;
+  const aVencer = `Ainda não pagaram a mensalidade${proximas[0].month ? ` de ${mesAno(proximas[0].month)}` : ''} (${n(d.upcoming_members)}, ${brl(d.upcoming_cents)}), ainda no prazo:\n`
+    + proximas.map((i) => `- ${i.name}: ${brl(i.total_cents)}, vence ${dia(i.due_date)}`).join('\n')
+    + (n(d.upcoming_members) > proximas.length ? `\n…e mais ${n(d.upcoming_members) - proximas.length}.` : '');
+  return `${vencidas}\n\n${aVencer}`;
 }
 
 function renderPagamentos(d: Row): string {
@@ -160,12 +171,28 @@ function renderPagamentos(d: Row): string {
 
 function renderSocioFicha(d: Row): string {
   const deps = Array.isArray(d.dependents) ? d.dependents as string[] : [];
-  const sit = !d.active ? 'inativo' : n(d.overdue_cents) > 0 ? `com ${brl(d.overdue_cents)} vencido` : 'em dia';
+  const sit = !d.active ? 'inativo' : n(d.overdue_cents) > 0 ? `com ${brl(d.overdue_cents)} vencido` : 'sem nada vencido';
   return `${d.name} (${d.role === 'admin' ? 'diretoria' : 'sócio'}), ${sit}. No clube desde ${dia(d.since)}.\n`
+    + mensalidadeDoMes(d)
     + `- Em aberto: ${brl(d.open_cents)}${d.next_due ? `; próximo vencimento ${dia(d.next_due)}` : ''}\n`
     + `- Último pagamento: ${d.last_payment ? dia(d.last_payment) : 'nenhum registrado'}\n`
     + `- Dependentes: ${deps.length ? deps.join(', ') : 'nenhum'}${d.phone ? `\n- Telefone: ${d.phone}` : ''}`
     + offsetsLine(arr(d.offsets));
+}
+
+/**
+ * Situação da mensalidade do mês dita com todas as letras (casos Júlio e Hermeson, 05/12: "em dia" com a do mês em aberto,
+ * e com a do mês cancelada; o João nunca deve concluir "pagou" de uma ficha sem esta linha).
+ */
+function mensalidadeDoMes(d: Row): string {
+  const mes = mesAno(d.month);
+  if (!mes || !d.month_status) return '';
+  const texto: Record<string, string> = {
+    paid: 'PAGA', open: 'EM ABERTO (ainda não pagou)',
+    canceled: 'CANCELADA no sistema (não há cobrança para dar baixa; quem cancelou precisa reabrir)',
+    none: 'NÃO EXISTE cobrança gerada',
+  };
+  return `- Mensalidade de ${mes}: ${texto[String(d.month_status)] ?? String(d.month_status)}\n`;
 }
 
 /** Despesas do clube que o sócio desconta da mensalidade: o Pix dele vem com esse valor a menos e está certo. */

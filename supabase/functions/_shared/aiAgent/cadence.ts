@@ -32,16 +32,33 @@ function blockParts(texto: string): string[] {
   return out.flatMap((p) => (p.length > MAX_BLOCK_CHARS ? p.split('\n').flatMap(sentenceParts) : [p]));
 }
 
+/**
+ * Onde cortar uma frase longa: fim de frase forte (. ! ? ; …) antes de vírgula, e nunca dentro de parênteses
+ * (caso Henrique, 05/12: a lista de categorias "(Manutenção predial, ..., Energia," ficou numa bolha e "Internet)" na outra).
+ */
+function cutPoint(janela: string): number {
+  let forte = -1, fraco = -1, forteCedo = -1, espacoFora = -1, nivel = 0;
+  for (let i = 0; i < janela.length - 1; i++) {
+    const c = janela[i];
+    if (c === '(') nivel += 1; else if (c === ')') nivel = Math.max(0, nivel - 1);
+    if (nivel > 0 || !/\s/.test(janela[i + 1])) continue;
+    espacoFora = i + 1;
+    if (/[.!?;…]/.test(c)) { if (i + 1 >= MAX_CHARS / 2) forte = i + 1; else forteCedo = i + 1; }
+    else if (/[,:]/.test(c) && i + 1 >= MAX_CHARS / 2) fraco = i + 1;
+  }
+  if (forte > 0) return forte;
+  if (fraco > 0) return fraco;
+  // A janela termina dentro de parênteses: corta antes deles, de preferência num fim de frase.
+  if (nivel > 0 && (forteCedo > 0 || espacoFora > 0)) return forteCedo > 0 ? forteCedo : espacoFora;
+  const espaco = janela.lastIndexOf(' ');
+  return espaco > 0 ? espaco : MAX_CHARS;
+}
+
 function sentenceParts(seed: string): string[] {
   const out: string[] = [];
   let rest = seed.trim();
   while (rest.length > MAX_CHARS) {
-    const janela = rest.slice(0, MAX_CHARS + 1);
-    let corte = -1;
-    const fim = /[.!?;…,:](?=\s)/g;
-    let x: RegExpExecArray | null;
-    while ((x = fim.exec(janela)) !== null) if (x.index + 1 >= MAX_CHARS / 2) corte = x.index + 1;
-    if (corte < 0) corte = janela.lastIndexOf(' ') > 0 ? janela.lastIndexOf(' ') : MAX_CHARS;
+    const corte = cutPoint(rest.slice(0, MAX_CHARS + 1));
     out.push(rest.slice(0, corte).trim());
     rest = rest.slice(corte).trim();
   }

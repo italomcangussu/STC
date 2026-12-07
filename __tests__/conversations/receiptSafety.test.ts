@@ -41,6 +41,13 @@ describe('finalidade e titular do comprovante', () => {
   it('mensalidade do clube não significa pagamento de terceiro', () => {
     expect(membershipIsForAnother([inbound('Mensalidade do clube')], 'Igor Morais')).toBe(false);
   });
+  // Caso Tiago Gomes (07/12/2026): "Mensalidade desse mês" foi lido como o sócio "desse mes" e o Pix foi ao financeiro.
+  it.each(['Mensalidade desse mês', 'mensalidade deste mês', 'Mensalidade desse mes', 'mensalidade do mês atual', 'mensalidade referente a esse mês', 'Mensalidade de agora', 'mensalidade atrasada', 'mensalidade ok', 'mensalidade dezembro'])('"%s" não é de outro sócio', (texto) => {
+    expect(membershipIsForAnother([inbound(texto)], 'Tiago Gomes')).toBe(false);
+  });
+  it('"mensalidade desse mês do Pedro" continua sendo de outro sócio', () => {
+    expect(membershipIsForAnother([inbound('mensalidade desse mês do Pedro')], 'Tiago Gomes')).toBe(true);
+  });
   it('competência em mensagem posterior não apaga o nome de outro sócio', () => {
     expect(membershipIsForAnother([inbound('mensalidade do Gianmarco'), inbound('mensalidade de novembro')], 'Hermeson Veras')).toBe(true);
   });

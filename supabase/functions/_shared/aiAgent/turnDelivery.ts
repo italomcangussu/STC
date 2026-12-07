@@ -46,6 +46,11 @@ export function turnDelivery({ deps, conversation, session, isGroup, replyTo, la
     return res.ok;
   };
 
+  /** Melhor esforço: falha na conferência nunca cala o João. */
+  const repeated = async (body: string) => {
+    try { return (await db('conv_svc_ai_repeated_bubble', { p_conversation: conversation, p_body: body }))?.data === true; } catch { return false; }
+  };
+
   /** Bolhas de texto na cadência; no grupo, a primeira cita a mensagem da pessoa. Para na primeira falha ou takeover. */
   const entregar = async (bolhas: Bubble[], { firme = false }: DeliverOpts = {}) => {
     let enviadas = 0;
@@ -53,6 +58,8 @@ export function turnDelivery({ deps, conversation, session, isGroup, replyTo, la
       if (b.delayMs) { await typing(); await deps.sleep(b.delayMs); }
       // Guarda de takeover: chegou mensagem nova do solicitante (exceto aviso firme) ou a equipe assumiu → para de falar.
       if (!(await (firme ? stillActive : latest)())) break;
+      // A mesma bolha acabou de sair por outro turno da mesma rajada (legenda + PDF, Henrique 02/12): não repete.
+      if (await repeated(b.text)) { enviadas += 1; continue; }
       const ok = await send({ kind: 'text', body: b.text, reply_to_message_id: isGroup && i === 0 && replyTo ? replyTo : null },
         async (q) => buildChatRequest({ action: 'send', number: q.destination, kind: 'text', text: b.text, replyId: q.reply_provider_id ?? null }));
       if (!ok) break;

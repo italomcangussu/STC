@@ -48,3 +48,34 @@ describe('resultado de ação feita é firme', () => {
     expect(EXECUTED.has('proposed_admin')).toBe(false);
   });
 });
+
+// Henrique, 02/12: legenda e PDF em duas mensagens viraram dois turnos e a mesma proposta saiu duas vezes.
+describe('bolha repetida', () => {
+  function comRepetida(repetida: boolean | 'erro') {
+    const sent: string[] = [];
+    const db = async (name: string) => {
+      if (name === 'conv_svc_ai_repeated_bubble') { if (repetida === 'erro') throw new Error('rede'); return { data: repetida, error: null }; }
+      if (name === 'conv_svc_queue_message') return { data: [{ message_id: 'Q', destination: '558500000000' }], error: null };
+      return { data: null, error: null };
+    };
+    const uaz = async (req: { body?: Record<string, unknown> }) => { sent.push(String(req.body?.text ?? '')); return { ok: true, status: 200, body: { id: 'P' } }; };
+    const d = turnDelivery({ deps: { db, uaz, sleep: async () => undefined } as never, conversation: 'C', session: 'S', isGroup: false, replyTo: undefined,
+      latest: async () => true, stillActive: async () => true });
+    return { d, sent };
+  }
+  it('a mesma proposta que acabou de sair não sai de novo', async () => {
+    const { d, sent } = comRepetida(true);
+    expect(await d.entregar([{ text: 'Vou lançar a despesa. Confirma?', delayMs: 0 }], { firme: true })).toBe(1);
+    expect(sent).toHaveLength(0);
+  });
+  it('texto novo sai', async () => {
+    const { d, sent } = comRepetida(false);
+    await d.entregar([{ text: 'Pronto', delayMs: 0 }]);
+    expect(sent).toEqual(['Pronto']);
+  });
+  it('falha na conferência não cala o João', async () => {
+    const { d, sent } = comRepetida('erro');
+    await d.entregar([{ text: 'Pronto', delayMs: 0 }]);
+    expect(sent).toEqual(['Pronto']);
+  });
+});
