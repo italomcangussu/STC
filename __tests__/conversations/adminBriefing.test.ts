@@ -28,6 +28,16 @@ describe('resumo da manhã do João', () => {
     expect(t.endsWith('💡 Posso detalhar: "a receber e a pagar", "ver comprovantes". É só pedir aqui.')).toBe(true);
   });
 
+  it('separa o a pagar do mês das contas do próximo mês já lançadas (caso 08/12/2026)', () => {
+    const t = composeBriefing('Ítalo', { ...dados, today: '2026-12-08',
+      payables: { payable_open_cents: 526800, payable_overdue_cents: 0, payable_due_7d_cents: 0, payable_month_cents: 0, payable_next_cents: 526800, payable_next_due: '2027-01-05' } });
+    expect(t).toContain('📤 A pagar neste mês: tudo pago; nada vencido.');
+    expect(t).toContain('🗓️ Já lançado para os próximos meses: R$ 5.268,00 (vence a partir de 05/01).');
+    expect(t).not.toContain('R$ 5.268,00 em aberto');
+    const comDoMes = composeBriefing('Ítalo', { ...dados, payables: { payable_open_cents: 600000, payable_overdue_cents: 10000, payable_month_cents: 73200, payable_next_cents: 526800, payable_next_due: '2027-01-05' } });
+    expect(comDoMes).toContain('📤 A pagar neste mês: R$ 732,00 em aberto; vencido R$ 100,00.');
+  });
+
   it('omite o que está zerado e não inventa nome', () => {
     const t = composeBriefing('+5588999265229', { ...dados, receipts: { total: 0 }, access: { total: 0 }, signatures: [], reservations: { total: 0, by_type: {} },
       accounts: [{ name: 'A', balance_cents: 100 }, { name: 'B', balance_cents: 200 }], month_dre: { result_cents: -5000 } });

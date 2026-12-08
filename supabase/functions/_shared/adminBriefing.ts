@@ -36,9 +36,16 @@ function linhasReceberPagar(d: Row): string[] {
   const r = obj(d.receivables); const p = obj(d.payables);
   const vencidoReceber = seVencido(r.overdue_cents, `vencido ${brl(r.overdue_cents)} (${plural(n(r.overdue_count), 'cobrança', 'cobranças')}, ${plural(n(r.overdue_members), 'sócio', 'sócios')})`);
   const em7dias = n(p.payable_due_7d_cents) > 0 ? `, ${brl(p.payable_due_7d_cents)} vencem em 7 dias` : '';
+  // As contas fixas do mês seguinte são lançadas um mês antes: não são "em aberto" deste mês (caso 08/12/2026).
+  const proximo = n(p.payable_next_cents);
+  const doMes = p.payable_month_cents === undefined ? p.payable_open_cents : p.payable_month_cents;
+  const aPagar = proximo > 0
+    ? `📤 A pagar neste mês: ${n(doMes) > 0 ? `${brl(doMes)} em aberto` : 'tudo pago'}; ${seVencido(p.payable_overdue_cents, `vencido ${brl(p.payable_overdue_cents)}`)}${em7dias}.`
+    : `📤 A pagar: ${brl(p.payable_open_cents)} em aberto; ${seVencido(p.payable_overdue_cents, `vencido ${brl(p.payable_overdue_cents)}`)}${em7dias}.`;
+  const lancado = proximo > 0 ? [`🗓️ Já lançado para os próximos meses: ${brl(proximo)} (vence a partir de ${dm(p.payable_next_due)}).`] : [];
   return [
     `📥 A receber: ${brl(r.open_cents)} em aberto; ${vencidoReceber}.`,
-    `📤 A pagar: ${brl(p.payable_open_cents)} em aberto; ${seVencido(p.payable_overdue_cents, `vencido ${brl(p.payable_overdue_cents)}`)}${em7dias}.`,
+    aPagar, ...lancado,
   ];
 }
 

@@ -33,3 +33,20 @@ begin
   assert d->>'expenses_cents' = '30000', 'despesa por competência conta a pendente do mês e ignora a do mês passado: ' || d::text;
   assert d->>'result_cents' = '70000', 'resultado = receita − despesas: ' || d::text;
 end $$;
+
+-- O "a pagar" do resumo separa o mês corrente do que já foi lançado para o próximo (geração um mês antes).
+select fab.como('postgres');
+grant select on m to service_role;
+insert into public.fin_entries (kind, status, description, category_id, amount_cents, competence_date, due_date, request_id)
+select 'expense', 'pending', 'Conta fixa do mês seguinte', '00000000-0000-0000-0000-0000000000b2', 526800,
+       (m.ini + interval '1 month')::date, (m.ini + interval '1 month 4 days')::date, gen_random_uuid() from m;
+select fab.como('service_role');
+do $$
+declare p jsonb;
+begin
+  p := public.conv_svc_admin_briefing_data((select adm from u))->'data'->'payables';
+  assert p->>'payable_month_cents' = '30000', 'a pagar do mês só tem a despesa deste mês: ' || p::text;
+  assert p->>'payable_next_cents' = '526800', 'conta do mês seguinte fica separada: ' || p::text;
+  assert p->>'payable_next_due' = ((select ini from m) + interval '1 month 4 days')::date::text, 'primeiro vencimento do próximo mês: ' || p::text;
+  assert p->>'payable_open_cents' = '556800', 'o total do painel não muda: ' || p::text;
+end $$;
