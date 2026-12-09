@@ -363,8 +363,10 @@ describe('regra do clube no financeiro: vence no mês cobrado e só fins de sema
 
   it('os estágios de aviso de uma mesma cobrança não furam o teto por contato (no máximo o teto diário, nunca rajada)', async () => {
     const w = await world();
-    const p = await rpc<{ id: string }>(w.db, U.admin, `public.fin_create_member_plan('${key()}', ${j({ profile_id: U.socioA, start_on: '2026-10-01', amount_cents: 15000, period_months: 1 })})`);
-    await rpc(w.db, U.admin, `public.fin_generate_member_charges('${key()}', '${p.id}', '2026-10-06')`);
+    // Datas relativas a hoje: o envio manual usa a data real, e "antes do vencimento" só vale para vencimento de hoje em diante.
+    const today = new Date().toISOString().slice(0, 10);
+    const p = await rpc<{ id: string }>(w.db, U.admin, `public.fin_create_member_plan('${key()}', ${j({ profile_id: U.socioA, start_on: `${today.slice(0, 7)}-01`, amount_cents: 15000, period_months: 1 })})`);
+    await rpc(w.db, U.admin, `public.fin_generate_member_charges('${key()}', '${p.id}', '${today}')`);
     const inicio = await save(w, draft({ name: 'Início', trigger_type: 'manual', definition: { stage: 'period_start', days: 400 }, message_body: 'Olá, {{nome}}! {{competencia}}.' }));
     const antes = await save(w, draft({ name: 'Antes', trigger_type: 'manual', definition: { stage: 'before_due', days: 400 }, message_body: 'Olá, {{nome}}! Vence {{vencimento}}.' }));
     // janela aberta, teto de 1 por dia, 24 h entre mensagens

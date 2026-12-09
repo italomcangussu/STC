@@ -83,7 +83,9 @@ describe('assunto durável (conv_ai_topics)', () => {
     const w = await world();
     await enable(w);
     const s1 = await open(w, ADMIN_PHONE);
-    const done = topic({ id: TOPIC_B, status: 'completed', slots: {}, outcome: 'admin_confirmed', summary: 'Despesa de gelo lançada' });
+    // Concluído há 1 hora: o resultado só volta ao contexto por 30 dias depois de fechado (data fixa envelhece).
+    const hourAgo = new Date(Date.now() - 3600000).toISOString();
+    const done = topic({ id: TOPIC_B, status: 'completed', slots: {}, outcome: 'admin_confirmed', summary: 'Despesa de gelo lançada', updated_at: hourAgo });
     await save(w, s1, { intent: 'admin_financeiro', topics: [done, topic({})], active_topic_id: TOPIC_A });
     expect(await q(w.db, `select status from public.conv_ai_topics order by id`)).toEqual([{ status: 'awaiting_data' }, { status: 'completed' }]);
 
