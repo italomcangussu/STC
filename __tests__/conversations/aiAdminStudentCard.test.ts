@@ -72,6 +72,19 @@ const receipt = async (w: W, messageId: string, o: { amount?: number; paid_on?: 
   return r.id;
 };
 const renovar = { fin_action: 'renovar_card', student_names: ['Erick'] };
+/** Pagamento recente (2 dias atrás, dia ≤ 28 para o "+1 mês" não depender do fim do mês): data fixa envelhece e,
+ * passados 60 dias, a proposta ganha o aviso de pagamento antigo e muda o texto. */
+const recentPay = (() => {
+  const d = new Date(Date.now() - 2 * 86400000);
+  const y = d.getUTCFullYear(); const m = d.getUTCMonth(); const day = Math.min(d.getUTCDate(), 28);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const next = new Date(Date.UTC(y, m + 1, day));
+  return {
+    iso: `${y}-${pad(m + 1)}-${pad(day)}`, br: `${pad(day)}/${pad(m + 1)}/${y}`,
+    nextIso: `${next.getUTCFullYear()}-${pad(next.getUTCMonth() + 1)}-${pad(day)}`, nextBr: `${pad(day)}/${pad(next.getUTCMonth() + 1)}/${next.getUTCFullYear()}`,
+  };
+})();
+const esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** Comprovante como o webhook grava hoje: só a intenção (sem submissão), com a leitura do servidor. */
 const intent = async (w: W, messageId: string, o: { amount: number; payee: string; daysAgo?: number }) => {
   const ocr = { engine: 'pdfjs-server', amount_cents: o.amount, paid_on: '2026-10-19', payee: o.payee };
@@ -87,22 +100,22 @@ describe('renovar o Card Mensal de aluno pelo João (turno completo)', () => {
     const p = provider();
     const id = await erick(w);
     const mImg = await direct(w, null, '5599900000001', 'image');
-    const sub = await receipt(w, mImg.message_id);
+    const sub = await receipt(w, mImg.message_id, { paid_on: recentPay.iso });
     const m1 = await direct(w, 'o nome dele é Erick, paga 200 pra quadra rápida');
     const r1 = await turn(w, m1.message_id, script(answer({ ready: true, slots: renovar })).chat, p.uaz);
     expect(r1.action).toBe('proposed_admin');
-    expect(p.sent.at(-1)!.text).toMatch(/^Vou renovar o Card Mensal de Erick Souza \(hoje vale até 20\/09\/2026\): R\$ 200,00 pagos em 07\/10\/2026 via PIX, nova validade 07\/11\/2026\. Comprovante lido: R\$ 200,00 em 07\/10\/2026, para Sobral Tenis Clube\. Confirma\?$/);
+    expect(p.sent.at(-1)!.text).toMatch(new RegExp(`^${esc(`Vou renovar o Card Mensal de Erick Souza (hoje vale até 20/09/2026): R$ 200,00 pagos em ${recentPay.br} via PIX, nova validade ${recentPay.nextBr}. Comprovante lido: R$ 200,00 em ${recentPay.br}, para Sobral Tenis Clube. Confirma?`)}$`));
     expect(await payments(w)).toHaveLength(0);
 
     const m2 = await direct(w, 'sim');
     const r2 = await turn(w, m2.message_id, script(answer({ customer_confirmed: true, slots: renovar })).chat, p.uaz);
     expect(r2.action).toBe('admin_confirmed');
-    expect(p.sent.at(-1)!.text).toBe('Pronto: Card Mensal de Erick Souza renovado até 07/11/2026 (R$ 200,00). Comprovante arquivado.');
+    expect(p.sent.at(-1)!.text).toBe(`Pronto: Card Mensal de Erick Souza renovado até ${recentPay.nextBr} (R$ 200,00). Comprovante arquivado.`);
     const [pay] = await payments(w);
     expect(pay).toMatchObject({ student_id: id, status: 'active', approved_by: U.admin });
     expect(Number(pay.amount)).toBe(200);
     const [st] = await q<any>(w.db, `select plan_status, master_expiration_date::text d from public.non_socio_students where id = '${id}'`);
-    expect(st).toMatchObject({ plan_status: 'active', d: '2026-11-07' });
+    expect(st).toMatchObject({ plan_status: 'active', d: recentPay.nextIso });
     expect((await q<any>(w.db, `select status, reviewed_by from public.fin_receipt_submissions where id = '${sub}'`))[0]).toMatchObject({ status: 'approved', reviewed_by: U.admin });
 
     // Confirmar de novo não duplica.
